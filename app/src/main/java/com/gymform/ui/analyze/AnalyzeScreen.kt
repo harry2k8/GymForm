@@ -206,7 +206,7 @@ fun AnalyzeScreen(
             }
 
             Text(
-                text = "Đã phân tích ${uiState.processedFrameCount} khung hình • Phát hiện pose ở ${uiState.poseFrames.size} khung",
+                text = "Đã phân tích ${uiState.processedFrameCount} khung • ${uiState.detectedSets.size} set • ${uiState.totalReps} rep",
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

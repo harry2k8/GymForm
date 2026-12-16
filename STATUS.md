@@ -1,17 +1,17 @@
 # GymForm Project Status
 
 ## Current State
-- **Active Phase**: GĐ3 – Đếm rep, set (preparing to start)
+- **Active Phase**: GĐ4 – Phát hiện lỗi form (preparing to start)
 - **Completed Phases**:
   - **GĐ0 – Khung dự án**: Completed & merged to `main`.
   - **GĐ1 – Camera và hướng dẫn góc quay**: Completed & merged to `main`.
-  - **GĐ2 – Nhận diện tư thế**: Completed (`assembleDebug` and `test` passing; ready to merge).
+  - **GĐ2 – Nhận diện tư thế**: Completed & merged to `main`.
+  - **GĐ3 – Đếm rep, set**: Completed (`assembleDebug` and `test` passing; ready to merge).
 
 ## Environment & Technical Decisions
-1. **Offline Pose Model**: Bundled `pose_landmarker_lite.task` (~5.78 MB) in `app/src/main/assets/` with `Delegate.CPU` (`MIN_CONFIDENCE = 0.5f`) for broad offline device compatibility and >= 15 FPS target.
-2. **Coordinate Alignment in `SkeletonOverlay`**: Added `OverlayScaleMode.FILL_CENTER` (matching CameraX `PreviewView` + front-camera mirror) and `OverlayScaleMode.FIT_CENTER` (matching `VideoView` playback).
-3. **Torso Viewing-Angle Ratio**: `LuminanceAndTiltCalculator.estimateViewingAngle` computes `euclideanDistance(leftShoulder, rightShoulder) / euclideanDistance(midShoulder, midHip)` so both upright (Squat/Deadlift) and horizontal (Bench Press) postures classify accurately.
-4. **Sequential Video Analysis**: `VideoFrameReader` steps sequentially at 15 FPS scaled to max 480px on `Dispatchers.Default`, recycling every `Bitmap` immediately and releasing `MediaMetadataRetriever` in `finally`.
+1. **Descent-Start Duration Tracking (`RepCounter`)**: `potentialDescentStartMs` captures when the angle drops below `upThresholdDeg` before crossing `downThresholdDeg`, so full rep duration (not just bottom dwell time) is checked against `minRepDurationMs` while idle pauses above `upThresholdDeg` do not inflate duration.
+2. **Inactivity Set Boundary & Mid-Rep Guard**: No movement (`< 5°`) or missing pose for `setInactivityTimeoutMs` (default 8s) abandons any incomplete `DOWN` rep without false counting and closes out any completed reps into a `CompletedSet`.
+3. **Rest Duration Definition**: Measured from `lastSetEndMs` (manual end or last movement before auto-set end) to `firstRepStartMs` of the next set.
 
 ## Remaining Issues / Notes
-- Ready to implement GĐ3 (`RepCounter`, `RestTimer`, set auto-detection, live/offline rep integration).
+- Ready to implement GĐ4 (`FormAnalyzer` data-driven rules, rep scoring, >=30% set-level prioritization, error markers on video timeline).
