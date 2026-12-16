@@ -6,11 +6,14 @@ import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.os.SystemClock
+import android.util.Size
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.CameraState
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
+import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.video.FallbackStrategy
 import androidx.camera.video.Quality
@@ -19,6 +22,7 @@ import androidx.camera.video.Recorder
 import androidx.camera.video.VideoCapture
 import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import com.gymform.pose.MediaPipePoseDetector
 import com.gymform.pose.PoseDetector
@@ -53,8 +57,14 @@ data class LiveAnalysisResult(
 class CameraController(
     private val context: Context,
     private val onLiveAnalysis: (LiveAnalysisResult) -> Unit,
-    private val onCameraError: (CameraError) -> Unit
+    private val onCameraError: (CameraError) -> Unit,
+    initialFrontCamera: Boolean = false
 ) : SensorEventListener {
+
+    companion object {
+        // Cap live pose inference to ~22 FPS to reduce thermal throttling and battery drain
+        private const val MIN_ANALYSIS_INTERVAL_MS = 45L
+    }
 
     private val analysisExecutor: ExecutorService = Executors.newSingleThreadExecutor()
     private val videoRecorder = VideoRecorder(context)
@@ -64,12 +74,18 @@ class CameraController(
     private var poseDetector: PoseDetector? = null
     private var boundLifecycleOwner: LifecycleOwner? = null
     private var boundPreviewView: PreviewView? = null
-    private var lensFacing: Int = CameraSelector.LENS_FACING_BACK
+    private var lensFacing: Int = if (initialFrontCamera) {
+        CameraSelector.LENS_FACING_FRONT
+    } else {
+        CameraSelector.LENS_FACING_BACK
+    }
     @Volatile
     private var latestLuminance: Float = 128f
     @Volatile
     private var latestTiltDegrees: Float = 0f
     private var yBufferCache: ByteArray = ByteArray(0)
+    private var lastAnalyzedTimestampMs: Long = 0L
+    @Volatile
     private var isReleased: Boolean = false
 
     private var fpsWindowStartMs: Long = 0L
@@ -102,7 +118,9 @@ class CameraController(
 
         val providerFuture = ProcessCameraProvider.getInstance(context)
         providerFuture.addListener({
-            if (isReleased) return@addListener
+            if (isReleased || !lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                return@addListener
+            }
             try {
                 val provider = providerFuture.get()
                 cameraProvider = provider
@@ -260,6 +278,16 @@ class CameraController(
 
         val imageAnalysis = ImageAnalysis.Builder()
             .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+            .setResolutionSelector(
+                ResolutionSelector.Builder()
+                    .setResolutionStrategy(
+                        ResolutionStrategy(
+                            Size(480, 640),
+                            ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER
+                        )
+                    )
+                    .build()
+            )
             .build()
             .also { analysis ->
                 analysis.setAnalyzer(analysisExecutor) { imageProxy ->
@@ -323,11 +351,16 @@ class CameraController(
                 )
             }
 
+            val ts = SystemClock.uptimeMillis()
+            if (ts - lastAnalyzedTimestampMs < MIN_ANALYSIS_INTERVAL_MS) {
+                return
+            }
+            lastAnalyzedTimestampMs = ts
+
             val detector = poseDetector
             if (detector != null) {
                 val bitmap = imageProxy.toBitmap()
                 val rotation = imageProxy.imageInfo.rotationDegrees
-                val ts = SystemClock.uptimeMillis()
                 detector.detectLive(bitmap, rotation, ts)
             } else {
                 updateFps()
