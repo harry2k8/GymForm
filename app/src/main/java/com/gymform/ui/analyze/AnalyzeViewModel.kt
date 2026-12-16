@@ -5,8 +5,11 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.gymform.di.DefaultDispatcher
+import com.gymform.exercise.CompletedRep
+import com.gymform.exercise.CompletedSet
 import com.gymform.exercise.ExerciseConfig
 import com.gymform.exercise.ExerciseRepository
+import com.gymform.exercise.RepCounter
 import com.gymform.pose.MediaPipePoseDetector
 import com.gymform.pose.PoseFrame
 import com.gymform.pose.VideoFrameReader
@@ -36,6 +39,8 @@ data class AnalyzeUiState(
     val currentPositionMs: Long = 0L,
     val poseFrames: List<PoseFrame> = emptyList(),
     val processedFrameCount: Int = 0,
+    val detectedSets: List<CompletedSet> = emptyList(),
+    val totalReps: Int = 0,
     val errorMessage: String? = null
 )
 
@@ -97,13 +102,25 @@ class AnalyzeViewModel @Inject constructor(
                             _uiState.update { it.copy(progress = pct) }
                         }
                     )
+                    val exercise = _uiState.value.selectedExercise
+                    val repCounter = RepCounter(exercise)
+                    result.frames.forEach { frame ->
+                        repCounter.onPoseFrame(frame)
+                    }
+                    val lastTimestamp = result.frames.lastOrNull()?.timestampMs ?: result.durationMs
+                    repCounter.endCurrentSet(lastTimestamp)
+                    val sets = repCounter.completedSets
+                    val totalReps = sets.sumOf { it.reps.size }
+
                     _uiState.update {
                         it.copy(
                             isAnalyzing = false,
                             progress = 1f,
                             durationMs = result.durationMs,
                             poseFrames = result.frames,
-                            processedFrameCount = result.processedFrameCount
+                            processedFrameCount = result.processedFrameCount,
+                            detectedSets = sets,
+                            totalReps = totalReps
                         )
                     }
                 }

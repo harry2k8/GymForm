@@ -7,9 +7,13 @@ import com.gymform.camera.CameraFrameEvaluationInput
 import com.gymform.camera.CameraGuide
 import com.gymform.camera.GuideState
 import com.gymform.camera.LiveAnalysisResult
+import com.gymform.exercise.CompletedSet
 import com.gymform.exercise.ExerciseConfig
 import com.gymform.exercise.ExerciseRepository
+import com.gymform.exercise.RepCounter
+import com.gymform.exercise.RepCounterEvent
 import com.gymform.pose.PoseFrame
+import com.gymform.session.RestTimer
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -21,7 +25,7 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 /**
- * UI state for the live recording, pose overlay, and camera-angle guidance screen.
+ * UI state for the live recording, pose overlay, rep/set counting, and camera guidance screen.
  */
 data class RecordUiState(
     val exercises: List<ExerciseConfig>,
@@ -29,6 +33,11 @@ data class RecordUiState(
     val guideState: GuideState = GuideState(ok = false, messages = listOf("Đang khởi tạo camera...")),
     val currentPoseFrame: PoseFrame? = null,
     val fps: Float = 0f,
+    val currentReps: Int = 0,
+    val currentSetNumber: Int = 1,
+    val completedSets: List<CompletedSet> = emptyList(),
+    val isResting: Boolean = false,
+    val restSeconds: Long = 0L,
     val countdownSeconds: Int? = null,
     val isRecording: Boolean = false,
     val recordingElapsedSeconds: Long = 0L,
@@ -46,10 +55,14 @@ class RecordViewModel @Inject constructor(
 ) : ViewModel() {
 
     private val allExercises = exerciseRepository.getExercises()
+    private val initialExercise = allExercises.first()
+    private var repCounter = RepCounter(initialExercise)
+    private val restTimer = RestTimer()
+
     private val _uiState = MutableStateFlow(
         RecordUiState(
             exercises = allExercises,
-            selectedExercise = allExercises.first()
+            selectedExercise = initialExercise
         )
     )
     val uiState: StateFlow<RecordUiState> = _uiState.asStateFlow()
@@ -57,10 +70,33 @@ class RecordViewModel @Inject constructor(
     private var countdownJob: Job? = null
     private var timerJob: Job? = null
 
+    init {
+        viewModelScope.launch {
+            restTimer.isResting.collect { resting ->
+                _uiState.update { it.copy(isResting = resting) }
+            }
+        }
+        viewModelScope.launch {
+            restTimer.restSeconds.collect { secs ->
+                _uiState.update { it.copy(restSeconds = secs) }
+            }
+        }
+    }
+
     fun selectExercise(exerciseId: String) {
         if (_uiState.value.isRecording || _uiState.value.countdownSeconds != null) return
         val match = allExercises.firstOrNull { it.id == exerciseId } ?: return
-        _uiState.update { it.copy(selectedExercise = match, errorMessage = null) }
+        repCounter = RepCounter(match)
+        restTimer.reset()
+        _uiState.update {
+            it.copy(
+                selectedExercise = match,
+                currentReps = 0,
+                currentSetNumber = 1,
+                completedSets = emptyList(),
+                errorMessage = null
+            )
+        }
     }
 
     fun togglePlacementGuide(show: Boolean) {
@@ -70,11 +106,26 @@ class RecordViewModel @Inject constructor(
     fun onLiveAnalysis(result: LiveAnalysisResult) {
         val currentExercise = _uiState.value.selectedExercise
         val state = cameraGuide.evaluate(currentExercise, result.evaluationInput)
+
+        val pose = result.poseFrame
+        if (pose != null || _uiState.value.currentReps > 0) {
+            val event = repCounter.onPoseFrame(pose)
+            if (repCounter.state != com.gymform.exercise.RepPhaseState.IDLE && restTimer.isResting.value) {
+                restTimer.stopOnNextSetStart(pose?.timestampMs ?: System.currentTimeMillis())
+            }
+            if (event is RepCounterEvent.SetCompleted) {
+                restTimer.startRest(viewModelScope, event.set.endMs)
+            }
+        }
+
         _uiState.update {
             it.copy(
                 guideState = state,
-                currentPoseFrame = result.poseFrame,
-                fps = result.fps
+                currentPoseFrame = pose,
+                fps = result.fps,
+                currentReps = repCounter.currentRepsCount,
+                currentSetNumber = repCounter.currentSetNumber,
+                completedSets = repCounter.completedSets
             )
         }
     }
@@ -87,6 +138,21 @@ class RecordViewModel @Inject constructor(
                 fps = _uiState.value.fps
             )
         )
+    }
+
+    fun finishCurrentSetManually() {
+        val endedAt = System.currentTimeMillis()
+        val set = repCounter.endCurrentSet(endedAt)
+        if (set != null) {
+            restTimer.startRest(viewModelScope, endedAt)
+            _uiState.update {
+                it.copy(
+                    currentReps = 0,
+                    currentSetNumber = repCounter.currentSetNumber,
+                    completedSets = repCounter.completedSets
+                )
+            }
+        }
     }
 
     fun onCameraError(error: CameraError) {
@@ -121,9 +187,6 @@ class RecordViewModel @Inject constructor(
         _uiState.update { it.copy(isFrontCamera = isFront, currentPoseFrame = null) }
     }
 
-    /**
-     * Starts a cancellable 5-second countdown before invoking [onCountdownFinished].
-     */
     fun startCountdown(hasEnoughStorage: Boolean, onCountdownFinished: () -> Unit) {
         if (_uiState.value.isRecording || _uiState.value.countdownSeconds != null) return
         if (!hasEnoughStorage) {
@@ -196,6 +259,7 @@ class RecordViewModel @Inject constructor(
     override fun onCleared() {
         countdownJob?.cancel()
         timerJob?.cancel()
+        restTimer.reset()
         super.onCleared()
     }
 }

@@ -6,24 +6,25 @@
 ## Completed
 - **GĐ0 (`phase-0-skeleton`)**: Merged to `main`.
 - **GĐ1 (`phase-1-camera-guide`)**: Merged to `main`.
-- **GĐ2 (`phase-2-pose-detection`)**:
-  - `app/src/main/assets/pose_landmarker_lite.task`
-  - `pose/PoseModels.kt`, `pose/Smoother.kt`, `pose/AngleCalculator.kt`
-  - `pose/PoseDetector.kt` (`MediaPipePoseDetector` live + video modes, `AutoCloseable`)
-  - `pose/VideoFrameReader.kt` (sequential frame decoding + scaling + bitmap recycling)
-  - `camera/CameraGuide.kt` (visibility >= 0.5, frame margins, viewing angle estimation, luminance, tilt)
-  - `camera/CameraController.kt` (live `PoseDetector` + FPS counter + `ON_STOP`/`onDispose` cleanup)
-  - `ui/components/SkeletonOverlay.kt`, updated `RecordScreen`/`RecordViewModel`, and `AnalyzeScreen`/`AnalyzeViewModel`
-  - Unit tests: `AngleCalculatorTest`, `SmootherTest`, expanded `CameraGuideTest`.
+- **GĐ2 (`phase-2-pose-detection`)**: Merged to `main`.
+- **GĐ3 (`phase-3-rep-counting`)**:
+  - `exercise/RepCounter.kt` (`IDLE -> DOWN -> UP -> IDLE`, hysteresis, `minRepDurationMs`, inactivity auto-set, `RepFrameSnapshot` capture for GĐ4).
+  - `session/RestTimer.kt`.
+  - Wired into `RecordViewModel`/`RecordScreen` (live set/rep/rest overlay + manual "Xong set" button) and `AnalyzeViewModel`/`AnalyzeScreen`.
+  - Unit tests: `RepCounterTest`, `RestTimerTest`.
 
 ## In Progress
-- Verifying GĐ2 build/tests and merging to `main`, then starting GĐ3 (`phase-3-rep-counting`).
+- Running final GĐ3 `./gradlew assembleDebug test`, merging to `main`, and starting GĐ4 (`phase-4-form-analysis`).
 
-## Next Steps (GĐ3)
-1. Create `exercise/RepCounter.kt` implementing `IDLE -> DOWN (< downThreshold) -> UP (> upThreshold) => rep++ -> IDLE` with hysteresis, `minRepDurationMs` filtering, per-rep telemetry (`startMs`, `bottomMs`, `endMs`, `minAngle`, `endAngle`, `frames`), and auto-set timeout detection.
-2. Create `session/RestTimer.kt` tracking rest duration from the end of the previous set to the first rep of the next set.
-3. Wire `RepCounter` + `RestTimer` into `RecordViewModel` (live rep/set/rest display) and `AnalyzeViewModel` (offline rep counting), verifying Squat end-to-end first, then Bench Press and Deadlift.
-4. Write unit tests in `RepCounterTest` (clean reps, jitter around thresholds, too-fast reps < `minRepDurationMs`, mid-rep pauses, person leaving frame, auto set completion) and `RestTimerTest`.
+## Next Steps (GĐ4)
+1. Create `exercise/FormAnalyzer.kt` evaluating `ExerciseConfig.rules` (`RuleCondition` sealed hierarchy) over `CompletedRep.snapshots`:
+   - Skip landmarks with visibility < 0.5.
+   - Require >= 3 consecutive violating frames for per-frame `ANY`/`DOWN`/`UP` rules (and evaluate `BOTTOM` rules at bottom window / rep min/end).
+   - Score each rep: `100 - sum(LOW:5, MEDIUM:15, HIGH:30)` clamped to `[0, 100]`.
+   - Prioritize errors appearing in >= 30% of reps in a set; emit HIGH-severity warning recommending reducing weight and stopping if feeling pain.
+   - Produce timestamped `FormErrorEvent(ruleId, ruleName, severity, timestampMs, repIndex, fixTip, drills)`.
+2. Wire `FormAnalyzer` into `AnalyzeViewModel`/`AnalyzeScreen` (video timeline error markers clickable to seek, top error cards with fix tips & drills, rep scores) and `RecordViewModel`/`RecordScreen` (live/set form feedback).
+3. Write comprehensive unit tests in `FormAnalyzerTest` covering every rule across Squat, Bench Press, Deadlift, 3-frame consecutive filter, visibility < 0.5 ignore, rep scoring, and >=30% prioritization.
 
 ## Commands Run & Results
-- `./gradlew assembleDebug test`: BUILD SUCCESSFUL (`GRADLE_EXIT=0`). All GĐ0, GĐ1, GĐ2 unit tests pass.
+- `./gradlew assembleDebug test`: BUILD SUCCESSFUL (`GRADLE_EXIT=0`). All GĐ0, GĐ1, GĐ2, GĐ3 unit tests pass.

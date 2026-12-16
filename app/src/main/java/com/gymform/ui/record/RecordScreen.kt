@@ -194,7 +194,7 @@ private fun RecordScreenContent(viewModel: RecordViewModel) {
                 modifier = Modifier.fillMaxSize()
             )
 
-            // Top overlay: timer / FPS + flip camera
+            // Top overlay: timer / FPS + Rep/Set pill + flip camera
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -202,22 +202,37 @@ private fun RecordScreenContent(viewModel: RecordViewModel) {
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(
-                    modifier = Modifier
-                        .background(Color.Black.copy(alpha = 0.65f), RoundedCornerShape(8.dp))
-                        .padding(horizontal = 10.dp, vertical = 6.dp)
-                ) {
-                    val fpsSuffix = if (uiState.fps > 0f) " • ${uiState.fps.roundToInt()} FPS" else ""
-                    Text(
-                        text = if (uiState.isRecording) {
-                            "REC ${formatSeconds(uiState.recordingElapsedSeconds)}$fpsSuffix"
-                        } else {
-                            "${uiState.selectedExercise.name} • ${uiState.selectedExercise.cameraAngle.angleDescription}$fpsSuffix"
-                        },
-                        color = if (uiState.isRecording) RedError else Color.White,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold
-                    )
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .background(Color.Black.copy(alpha = 0.65f), RoundedCornerShape(8.dp))
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                    ) {
+                        val fpsSuffix = if (uiState.fps > 0f) " • ${uiState.fps.roundToInt()} FPS" else ""
+                        Text(
+                            text = if (uiState.isRecording) {
+                                "REC ${formatSeconds(uiState.recordingElapsedSeconds)}$fpsSuffix"
+                            } else {
+                                "${uiState.selectedExercise.name} • ${uiState.selectedExercise.cameraAngle.angleDescription}$fpsSuffix"
+                            },
+                            color = if (uiState.isRecording) RedError else Color.White,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .background(Color.Black.copy(alpha = 0.65f), RoundedCornerShape(8.dp))
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                    ) {
+                        val restText = if (uiState.isResting) " • Nghỉ ${uiState.restSeconds}s" else ""
+                        Text(
+                            text = "Set ${uiState.currentSetNumber} • ${uiState.currentReps} reps$restText",
+                            color = GreenPrimary,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                 }
 
                 IconButton(
@@ -344,33 +359,33 @@ private fun RecordScreenContent(viewModel: RecordViewModel) {
             )
         }
 
-        // Record / Stop button
+        // Record / Stop + End Set buttons
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(bottom = 4.dp),
-            horizontalArrangement = Arrangement.Center
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             if (uiState.isRecording) {
                 Button(
                     onClick = { cameraController.stopRecording() },
                     colors = ButtonDefaults.buttonColors(containerColor = RedError),
                     modifier = Modifier
-                        .fillMaxWidth()
+                        .weight(1f)
                         .height(52.dp)
                 ) {
                     Icon(Icons.Default.Stop, contentDescription = null)
-                    Text(" Dừng quay (${formatSeconds(uiState.recordingElapsedSeconds)})")
+                    Text(" Dừng (${formatSeconds(uiState.recordingElapsedSeconds)})")
                 }
             } else if (uiState.countdownSeconds != null) {
                 OutlinedButton(
                     onClick = { viewModel.cancelCountdown() },
                     modifier = Modifier
-                        .fillMaxWidth()
+                        .weight(1f)
                         .height(52.dp)
                 ) {
                     Icon(Icons.Default.Close, contentDescription = null)
-                    Text(" Hủy đếm ngược (${uiState.countdownSeconds}s)")
+                    Text(" Hủy (${uiState.countdownSeconds}s)")
                 }
             } else {
                 Button(
@@ -386,11 +401,20 @@ private fun RecordScreenContent(viewModel: RecordViewModel) {
                         )
                     },
                     modifier = Modifier
-                        .fillMaxWidth()
+                        .weight(1f)
                         .height(52.dp)
                 ) {
                     Icon(Icons.Default.FiberManualRecord, contentDescription = null)
-                    Text(" Bắt đầu quay (đếm ngược 5s)")
+                    Text(" Quay (5s)")
+                }
+            }
+
+            if (uiState.currentReps > 0) {
+                OutlinedButton(
+                    onClick = { viewModel.finishCurrentSetManually() },
+                    modifier = Modifier.height(52.dp)
+                ) {
+                    Text("Xong set")
                 }
             }
         }
