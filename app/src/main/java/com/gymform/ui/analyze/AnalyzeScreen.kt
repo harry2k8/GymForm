@@ -4,9 +4,7 @@ import android.widget.MediaController
 import android.widget.VideoView
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,8 +16,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AssistChip
@@ -31,6 +31,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -42,26 +43,25 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.gymform.exercise.FormErrorEvent
 import com.gymform.exercise.PrioritizedFixItem
 import com.gymform.exercise.Severity
+import com.gymform.ui.components.ErrorTimelineBar
 import com.gymform.ui.components.OverlayScaleMode
 import com.gymform.ui.components.SkeletonOverlay
+import com.gymform.ui.components.TimelineErrorMarker
+import com.gymform.ui.components.formatTimelineTimestamp
 import com.gymform.ui.theme.AmberWarning
 import com.gymform.ui.theme.GreenPrimary
 import com.gymform.ui.theme.RedError
 import kotlinx.coroutines.delay
-import java.util.Locale
-import kotlin.math.abs
 import kotlin.math.roundToInt
 
 @Composable
@@ -221,12 +221,13 @@ fun AnalyzeScreen(
                 )
             }
 
-            // Interactive timeline with error markers
             if (uiState.durationMs > 0L) {
                 ErrorTimelineBar(
                     durationMs = uiState.durationMs,
                     currentPositionMs = uiState.currentPositionMs,
-                    errors = uiState.errorEvents,
+                    markers = uiState.errorEvents.map {
+                        TimelineErrorMarker(it.ruleName, it.timestampMs, it.severity)
+                    },
                     onSeekToMs = { targetMs ->
                         videoViewRef?.seekTo(targetMs.toInt())
                         viewModel.updatePlaybackPosition(targetMs)
@@ -234,7 +235,30 @@ fun AnalyzeScreen(
                 )
             }
 
-            // Summary metrics card
+            if (uiState.detectedSets.isNotEmpty()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = uiState.weightInput,
+                        onValueChange = viewModel::updateWeightInput,
+                        label = { Text("Mức tạ (kg)") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier.weight(1f)
+                    )
+                    Button(
+                        onClick = viewModel::saveAnalyzedSetsToHistory,
+                        enabled = !uiState.savedToHistory
+                    ) {
+                        Icon(Icons.Default.Save, contentDescription = null)
+                        Text(if (uiState.savedToHistory) " Đã lưu" else " Lưu lịch sử")
+                    }
+                }
+            }
+
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
@@ -257,7 +281,6 @@ fun AnalyzeScreen(
                 }
             }
 
-            // Clickable timestamp error chips to jump directly to error moments
             if (uiState.errorEvents.isNotEmpty()) {
                 Text(
                     text = "Mốc lỗi trên video (chạm để tua tới):",
@@ -277,14 +300,13 @@ fun AnalyzeScreen(
                                 viewModel.updatePlaybackPosition(err.timestampMs)
                             },
                             label = {
-                                Text("Rep ${err.repIndex} (${formatTimestamp(err.timestampMs)}): ${err.ruleName}")
+                                Text("Rep ${err.repIndex} (${formatTimelineTimestamp(err.timestampMs)}): ${err.ruleName}")
                             }
                         )
                     }
                 }
             }
 
-            // Prioritized fix tips and corrective drills
             if (uiState.prioritizedFixes.isNotEmpty()) {
                 Text(
                     text = "Lỗi cần khắc phục & bài tập sửa lỗi",
@@ -323,68 +345,6 @@ fun AnalyzeScreen(
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun ErrorTimelineBar(
-    durationMs: Long,
-    currentPositionMs: Long,
-    errors: List<FormErrorEvent>,
-    onSeekToMs: (Long) -> Unit
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Canvas(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(28.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .background(MaterialTheme.colorScheme.surface)
-                .pointerInput(durationMs, errors) {
-                    detectTapGestures { offset ->
-                        val ratio = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
-                        val tappedMs = (ratio * durationMs).toLong()
-                        // Snap to nearby error marker if within 4% of timeline
-                        val snapped = errors.minByOrNull { abs(it.timestampMs - tappedMs) }
-                            ?.takeIf { abs(it.timestampMs - tappedMs) <= durationMs * 0.04f }
-                            ?.timestampMs
-                            ?: tappedMs
-                        onSeekToMs(snapped)
-                    }
-                }
-        ) {
-            val midY = size.height / 2f
-            drawLine(
-                color = Color.Gray.copy(alpha = 0.45f),
-                start = Offset(12f, midY),
-                end = Offset(size.width - 12f, midY),
-                strokeWidth = 6f
-            )
-            val usableWidth = (size.width - 24f).coerceAtLeast(1f)
-            val progressX = 12f + usableWidth * (currentPositionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
-            drawLine(
-                color = GreenPrimary,
-                start = Offset(12f, midY),
-                end = Offset(progressX, midY),
-                strokeWidth = 6f
-            )
-
-            errors.forEach { err ->
-                val ratio = (err.timestampMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
-                val markerX = 12f + usableWidth * ratio
-                val markerColor = if (err.severity == Severity.HIGH) RedError else AmberWarning
-                drawCircle(
-                    color = markerColor,
-                    radius = 8f,
-                    center = Offset(markerX, midY)
-                )
-            }
-        }
-        Text(
-            text = "${formatTimestamp(currentPositionMs)} / ${formatTimestamp(durationMs)}",
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
     }
 }
 
@@ -449,11 +409,4 @@ private fun FixAdviceCard(fix: PrioritizedFixItem) {
             )
         }
     }
-}
-
-private fun formatTimestamp(ms: Long): String {
-    val totalSec = (ms / 1000L).coerceAtLeast(0L)
-    val min = totalSec / 60L
-    val sec = totalSec % 60L
-    return String.format(Locale.US, "%02d:%02d", min, sec)
 }

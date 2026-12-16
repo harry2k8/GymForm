@@ -7,6 +7,7 @@ import com.gymform.camera.CameraFrameEvaluationInput
 import com.gymform.camera.CameraGuide
 import com.gymform.camera.GuideState
 import com.gymform.camera.LiveAnalysisResult
+import com.gymform.data.WorkoutRepository
 import com.gymform.exercise.CompletedSet
 import com.gymform.exercise.ExerciseConfig
 import com.gymform.exercise.ExerciseRepository
@@ -49,6 +50,8 @@ data class RecordUiState(
     val isFrontCamera: Boolean = false,
     val showPlacementGuide: Boolean = false,
     val lastSavedVideoPath: String? = null,
+    val weightInput: String = "60",
+    val lastSavedSetId: Long? = null,
     val errorMessage: String? = null,
     val isCameraBusy: Boolean = false
 )
@@ -57,7 +60,8 @@ data class RecordUiState(
 class RecordViewModel @Inject constructor(
     exerciseRepository: ExerciseRepository,
     private val cameraGuide: CameraGuide,
-    private val formAnalyzer: FormAnalyzer = FormAnalyzer()
+    private val formAnalyzer: FormAnalyzer,
+    private val workoutRepository: WorkoutRepository
 ) : ViewModel() {
 
     private val allExercises = exerciseRepository.getExercises()
@@ -105,6 +109,10 @@ class RecordViewModel @Inject constructor(
         }
     }
 
+    fun updateWeightInput(value: String) {
+        _uiState.update { it.copy(weightInput = value) }
+    }
+
     fun togglePlacementGuide(show: Boolean) {
         _uiState.update { it.copy(showPlacementGuide = show) }
     }
@@ -127,6 +135,7 @@ class RecordViewModel @Inject constructor(
                 restTimer.startRest(viewModelScope, event.set.endMs)
                 val setReport = formAnalyzer.analyzeSet(currentExercise, event.set)
                 _uiState.update { it.copy(latestSetReport = setReport) }
+                persistSet(currentExercise, event.set, setReport)
             }
         }
 
@@ -157,7 +166,8 @@ class RecordViewModel @Inject constructor(
         val set = repCounter.endCurrentSet(endedAt)
         if (set != null) {
             restTimer.startRest(viewModelScope, endedAt)
-            val setReport = formAnalyzer.analyzeSet(_uiState.value.selectedExercise, set)
+            val currentExercise = _uiState.value.selectedExercise
+            val setReport = formAnalyzer.analyzeSet(currentExercise, set)
             _uiState.update {
                 it.copy(
                     currentReps = 0,
@@ -166,6 +176,7 @@ class RecordViewModel @Inject constructor(
                     latestSetReport = setReport
                 )
             }
+            persistSet(currentExercise, set, setReport)
         }
     }
 
@@ -209,7 +220,13 @@ class RecordViewModel @Inject constructor(
             )
             return
         }
-        _uiState.update { it.copy(errorMessage = null, lastSavedVideoPath = null) }
+        _uiState.update {
+            it.copy(
+                errorMessage = null,
+                lastSavedVideoPath = null,
+                lastSavedSetId = null
+            )
+        }
         countdownJob = viewModelScope.launch {
             for (sec in 5 downTo 1) {
                 _uiState.update { it.copy(countdownSeconds = sec) }
@@ -239,11 +256,37 @@ class RecordViewModel @Inject constructor(
 
     fun onRecordingSaved(path: String) {
         stopElapsedTimer()
+        val setId = _uiState.value.lastSavedSetId
+        if (setId != null) {
+            viewModelScope.launch {
+                workoutRepository.updateSetVideoPath(setId, path)
+            }
+        }
         _uiState.update {
             it.copy(
                 isRecording = false,
                 lastSavedVideoPath = path
             )
+        }
+    }
+
+    private fun persistSet(
+        exercise: ExerciseConfig,
+        set: CompletedSet,
+        report: SetFormReport
+    ) {
+        val weightKg = _uiState.value.weightInput.toFloatOrNull()?.coerceAtLeast(0f) ?: 0f
+        val videoPath = _uiState.value.lastSavedVideoPath
+        viewModelScope.launch {
+            val savedId = workoutRepository.saveCompletedSet(
+                exerciseId = exercise.id,
+                weightKg = weightKg,
+                reps = set.reps.size,
+                restSeconds = set.restSecondsBeforeSet,
+                videoPath = videoPath,
+                errors = report.allErrors
+            )
+            _uiState.update { it.copy(lastSavedSetId = savedId) }
         }
     }
 

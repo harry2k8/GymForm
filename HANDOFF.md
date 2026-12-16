@@ -4,27 +4,26 @@
 - **Last updated**: 2026-12-16
 
 ## Completed
-- **GĐ0–GĐ3**: Merged to `main`.
-- **GĐ4 (`phase-4-form-analysis`)**:
-  - `exercise/FormAnalyzer.kt` (data-driven `RuleCondition` evaluator, >=3 frame filter, visibility >=0.5, rep scoring, >=30% prioritization, HIGH severity warning).
-  - `ui/analyze/AnalyzeViewModel.kt`, `ui/analyze/AnalyzeScreen.kt` (clickable timeline error markers, rep/set scores, prioritized fix cards with drills).
-  - `ui/record/RecordViewModel.kt`, `ui/record/RecordScreen.kt` (live rep score and error banner).
-  - `FormAnalyzerTest.kt` (all 13 rules across Squat, Bench Press, Deadlift + debouncing + scoring + >=30% priority).
+- **GĐ0–GĐ4**: Merged to `main`.
+- **GĐ5 (`phase-5-storage-stats`)**:
+  - `data/Entities.kt`, `data/WorkoutDao.kt`, `data/AppDatabase.kt`, `data/WorkoutRepository.kt`, `di/DatabaseModule.kt`.
+  - `ui/components/ErrorTimelineBar.kt`.
+  - Wired saving sets + weights + video paths in `RecordViewModel`/`RecordScreen` and `AnalyzeViewModel`/`AnalyzeScreen`.
+  - `ui/history/HistoryViewModel.kt`, `ui/history/HistoryScreen.kt` (workouts, set weight editor, delete workout, video replay dialog with error timeline).
+  - `ui/stats/StatsViewModel.kt`, `ui/stats/StatsScreen.kt` (Vico max-weight line chart, weekly volume, top errors with fix tips & drills).
+  - Unit tests: `RoomWorkoutRepositoryTest`, `StatsAndHistoryViewModelTest`.
 
 ## In Progress
-- Starting GĐ5 on branch `phase-5-storage-stats`.
+- Starting GĐ6 (`phase-6-polish`).
 
-## Next Steps (GĐ5)
-1. Inspect Vico `2.0.1` (`compose-m3` / `compose` / `core`) classes via `javap` before writing the Vico chart composable.
-2. Create Room entities in `data/Entities.kt`: `Workout(id, date, note)`, `ExerciseLog(id, workoutId, exerciseId, weightKg)`, `SetLog(id, exerciseLogId, setIndex, reps, weightKg, restSeconds, videoPath)`, `FormError(id, setLogId, ruleId, timestampMs, severity)`.
-3. Create `data/WorkoutDao.kt`, `data/AppDatabase.kt`, `data/WorkoutRepository.kt`, and `di/DatabaseModule.kt` with queries:
-   - Weekly volume per exercise
-   - Max weight over time per exercise
-   - Top `ruleId` by occurrence count
-   - CRUD for saving/updating set weights, workout sessions, and listing workout details + videos.
-4. Wire saving sets + entering/editing `weightKg` per set in `RecordScreen` & `AnalyzeScreen` (`session/WorkoutSessionViewModel.kt` or integrated persistence).
-5. Build `ui/history/HistoryScreen.kt` + ViewModel (workout/set list, edit weight per set, replay saved video with error markers) and `ui/stats/StatsScreen.kt` + ViewModel (Vico weight-over-time chart, weekly volume, top errors with fix tips from `ExerciseRepository`).
-6. Write unit tests for `WorkoutRepository` / stats mapping / Vico data conversion & History/Stats ViewModels.
+## Next Steps (GĐ6)
+1. Audit `CameraController`, `MediaPipePoseDetector`, `VideoFrameReader`, `RecordScreen`, `AnalyzeScreen`, `HistoryScreen`:
+   - Verify camera/MediaPipe/bitmap/VideoView teardown on `ON_STOP`, `onDispose`, `onCleared`.
+   - Optimize thermal/battery during continuous live recording (e.g. cap pose analysis rate around ~20 FPS with a 45ms frame-interval throttle and recycle temporary `Bitmap`s created by `imageProxy.toBitmap()` immediately after `detectLive`!).
+   - Verify screen rotation preservation (`rememberSaveable` / ViewModel state survival across configuration changes, `RecordScreen` preview rebinding, `AnalyzeScreen` VideoView position preservation).
+2. Add any missing unit tests (`AnalyzeViewModelTest`, `WorkoutDao` / query verification or edge-case tests for `CameraGuide`, `RepCounter`, `FormAnalyzer`).
+3. Write `README.md` with architecture summary, prerequisites, build commands (`./gradlew assembleDebug`, `./gradlew test`), and real-device test checklist.
+4. Run final `./gradlew assembleDebug test`, complete full checklist review, update `STATUS.md` & `HANDOFF.md`, merge `phase-6-polish` to `main`.
 
 ## Commands Run & Results
-- `./gradlew assembleDebug test`: BUILD SUCCESSFUL (`GRADLE_EXIT=0`), 29/29 unit tests pass.
+- `./gradlew assembleDebug test`: BUILD SUCCESSFUL (`GRADLE_EXIT=0`).

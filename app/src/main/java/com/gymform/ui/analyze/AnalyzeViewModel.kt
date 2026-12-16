@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.gymform.data.WorkoutRepository
 import com.gymform.di.DefaultDispatcher
 import com.gymform.exercise.CompletedSet
 import com.gymform.exercise.ExerciseConfig
@@ -48,6 +49,8 @@ data class AnalyzeUiState(
     val errorEvents: List<FormErrorEvent> = emptyList(),
     val prioritizedFixes: List<PrioritizedFixItem> = emptyList(),
     val averageScore: Int? = null,
+    val weightInput: String = "60",
+    val savedToHistory: Boolean = false,
     val errorMessage: String? = null
 )
 
@@ -55,6 +58,7 @@ data class AnalyzeUiState(
 class AnalyzeViewModel @Inject constructor(
     exerciseRepository: ExerciseRepository,
     private val formAnalyzer: FormAnalyzer,
+    private val workoutRepository: WorkoutRepository,
     @DefaultDispatcher private val defaultDispatcher: CoroutineDispatcher
 ) : ViewModel() {
 
@@ -99,6 +103,7 @@ class AnalyzeViewModel @Inject constructor(
                 errorEvents = emptyList(),
                 prioritizedFixes = emptyList(),
                 averageScore = null,
+                savedToHistory = false,
                 errorMessage = null
             )
         }
@@ -157,6 +162,33 @@ class AnalyzeViewModel @Inject constructor(
                     )
                 }
             }
+        }
+    }
+
+    fun updateWeightInput(value: String) {
+        _uiState.update { it.copy(weightInput = value, savedToHistory = false) }
+    }
+
+    fun saveAnalyzedSetsToHistory() {
+        val state = _uiState.value
+        if (state.detectedSets.isEmpty() || state.savedToHistory) return
+        val weightKg = state.weightInput.toFloatOrNull()?.coerceAtLeast(0f) ?: 0f
+        val videoPath = state.selectedVideoUri?.let { uri ->
+            if (uri.scheme == "file") uri.path else uri.toString()
+        }
+        viewModelScope.launch {
+            state.detectedSets.forEachIndexed { idx, set ->
+                val report = state.setReports.getOrNull(idx)
+                workoutRepository.saveCompletedSet(
+                    exerciseId = state.selectedExercise.id,
+                    weightKg = weightKg,
+                    reps = set.reps.size,
+                    restSeconds = set.restSecondsBeforeSet,
+                    videoPath = videoPath,
+                    errors = report?.allErrors.orEmpty()
+                )
+            }
+            _uiState.update { it.copy(savedToHistory = true) }
         }
     }
 
