@@ -5,11 +5,14 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.gymform.di.DefaultDispatcher
-import com.gymform.exercise.CompletedRep
 import com.gymform.exercise.CompletedSet
 import com.gymform.exercise.ExerciseConfig
 import com.gymform.exercise.ExerciseRepository
+import com.gymform.exercise.FormAnalyzer
+import com.gymform.exercise.FormErrorEvent
+import com.gymform.exercise.PrioritizedFixItem
 import com.gymform.exercise.RepCounter
+import com.gymform.exercise.SetFormReport
 import com.gymform.pose.MediaPipePoseDetector
 import com.gymform.pose.PoseFrame
 import com.gymform.pose.VideoFrameReader
@@ -25,7 +28,7 @@ import java.io.File
 import javax.inject.Inject
 
 /**
- * UI state for importing and analyzing recorded videos frame-by-frame.
+ * UI state for importing and analyzing recorded videos frame-by-frame with form feedback.
  */
 data class AnalyzeUiState(
     val exercises: List<ExerciseConfig>,
@@ -41,12 +44,17 @@ data class AnalyzeUiState(
     val processedFrameCount: Int = 0,
     val detectedSets: List<CompletedSet> = emptyList(),
     val totalReps: Int = 0,
+    val setReports: List<SetFormReport> = emptyList(),
+    val errorEvents: List<FormErrorEvent> = emptyList(),
+    val prioritizedFixes: List<PrioritizedFixItem> = emptyList(),
+    val averageScore: Int? = null,
     val errorMessage: String? = null
 )
 
 @HiltViewModel
 class AnalyzeViewModel @Inject constructor(
     exerciseRepository: ExerciseRepository,
+    private val formAnalyzer: FormAnalyzer,
     @DefaultDispatcher private val defaultDispatcher: CoroutineDispatcher
 ) : ViewModel() {
 
@@ -85,6 +93,12 @@ class AnalyzeViewModel @Inject constructor(
                 progress = 0f,
                 poseFrames = emptyList(),
                 processedFrameCount = 0,
+                detectedSets = emptyList(),
+                totalReps = 0,
+                setReports = emptyList(),
+                errorEvents = emptyList(),
+                prioritizedFixes = emptyList(),
+                averageScore = null,
                 errorMessage = null
             )
         }
@@ -112,6 +126,13 @@ class AnalyzeViewModel @Inject constructor(
                     val sets = repCounter.completedSets
                     val totalReps = sets.sumOf { it.reps.size }
 
+                    val reports = sets.map { formAnalyzer.analyzeSet(exercise, it) }
+                    val allErrors = reports.flatMap { it.allErrors }.sortedBy { it.timestampMs }
+                    val fixes = reports.flatMap { it.prioritizedFixes }
+                        .distinctBy { it.ruleId }
+                        .sortedByDescending { it.isPriority }
+                    val avgScore = if (reports.isEmpty()) null else reports.map { it.averageScore }.average().toInt()
+
                     _uiState.update {
                         it.copy(
                             isAnalyzing = false,
@@ -120,7 +141,11 @@ class AnalyzeViewModel @Inject constructor(
                             poseFrames = result.frames,
                             processedFrameCount = result.processedFrameCount,
                             detectedSets = sets,
-                            totalReps = totalReps
+                            totalReps = totalReps,
+                            setReports = reports,
+                            errorEvents = allErrors,
+                            prioritizedFixes = fixes,
+                            averageScore = avgScore
                         )
                     }
                 }
@@ -146,7 +171,6 @@ class AnalyzeViewModel @Inject constructor(
     fun findFrameForTimestamp(positionMs: Long): PoseFrame? {
         val frames = _uiState.value.poseFrames
         if (frames.isEmpty()) return null
-        // Binary search for nearest pose frame at or before positionMs
         var low = 0
         var high = frames.lastIndex
         var bestIdx = 0

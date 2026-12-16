@@ -226,12 +226,26 @@ private fun RecordScreenContent(viewModel: RecordViewModel) {
                             .padding(horizontal = 10.dp, vertical = 6.dp)
                     ) {
                         val restText = if (uiState.isResting) " • Nghỉ ${uiState.restSeconds}s" else ""
+                        val scoreText = uiState.lastRepReport?.let { " • Điểm ${it.score}" } ?: ""
                         Text(
-                            text = "Set ${uiState.currentSetNumber} • ${uiState.currentReps} reps$restText",
+                            text = "Set ${uiState.currentSetNumber} • ${uiState.currentReps} reps$restText$scoreText",
                             color = GreenPrimary,
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold
                         )
+                    }
+                    uiState.lastRepReport?.errors?.firstOrNull()?.let { latestErr ->
+                        Box(
+                            modifier = Modifier
+                                .background(RedError.copy(alpha = 0.8f), RoundedCornerShape(8.dp))
+                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                text = "${latestErr.ruleName}: ${latestErr.fixTip}",
+                                color = Color.White,
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                        }
                     }
                 }
 

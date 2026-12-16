@@ -10,8 +10,11 @@ import com.gymform.camera.LiveAnalysisResult
 import com.gymform.exercise.CompletedSet
 import com.gymform.exercise.ExerciseConfig
 import com.gymform.exercise.ExerciseRepository
+import com.gymform.exercise.FormAnalyzer
 import com.gymform.exercise.RepCounter
 import com.gymform.exercise.RepCounterEvent
+import com.gymform.exercise.RepFormReport
+import com.gymform.exercise.SetFormReport
 import com.gymform.pose.PoseFrame
 import com.gymform.session.RestTimer
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -36,6 +39,8 @@ data class RecordUiState(
     val currentReps: Int = 0,
     val currentSetNumber: Int = 1,
     val completedSets: List<CompletedSet> = emptyList(),
+    val lastRepReport: RepFormReport? = null,
+    val latestSetReport: SetFormReport? = null,
     val isResting: Boolean = false,
     val restSeconds: Long = 0L,
     val countdownSeconds: Int? = null,
@@ -51,7 +56,8 @@ data class RecordUiState(
 @HiltViewModel
 class RecordViewModel @Inject constructor(
     exerciseRepository: ExerciseRepository,
-    private val cameraGuide: CameraGuide
+    private val cameraGuide: CameraGuide,
+    private val formAnalyzer: FormAnalyzer = FormAnalyzer()
 ) : ViewModel() {
 
     private val allExercises = exerciseRepository.getExercises()
@@ -113,8 +119,14 @@ class RecordViewModel @Inject constructor(
             if (repCounter.state != com.gymform.exercise.RepPhaseState.IDLE && restTimer.isResting.value) {
                 restTimer.stopOnNextSetStart(pose?.timestampMs ?: System.currentTimeMillis())
             }
+            if (event is RepCounterEvent.RepCompleted) {
+                val repReport = formAnalyzer.analyzeRep(currentExercise, event.rep)
+                _uiState.update { it.copy(lastRepReport = repReport) }
+            }
             if (event is RepCounterEvent.SetCompleted) {
                 restTimer.startRest(viewModelScope, event.set.endMs)
+                val setReport = formAnalyzer.analyzeSet(currentExercise, event.set)
+                _uiState.update { it.copy(latestSetReport = setReport) }
             }
         }
 
@@ -145,11 +157,13 @@ class RecordViewModel @Inject constructor(
         val set = repCounter.endCurrentSet(endedAt)
         if (set != null) {
             restTimer.startRest(viewModelScope, endedAt)
+            val setReport = formAnalyzer.analyzeSet(_uiState.value.selectedExercise, set)
             _uiState.update {
                 it.copy(
                     currentReps = 0,
                     currentSetNumber = repCounter.currentSetNumber,
-                    completedSets = repCounter.completedSets
+                    completedSets = repCounter.completedSets,
+                    latestSetReport = setReport
                 )
             }
         }
