@@ -60,10 +60,13 @@ import com.gymform.camera.CameraError
 import com.gymform.camera.VideoRecordingListener
 import com.gymform.ui.components.CameraPermissionGate
 import com.gymform.ui.components.CameraPlacementCanvas
+import com.gymform.ui.components.OverlayScaleMode
+import com.gymform.ui.components.SkeletonOverlay
 import com.gymform.ui.theme.GreenPrimary
 import com.gymform.ui.theme.RedError
 import java.io.File
 import java.util.Locale
+import kotlin.math.roundToInt
 
 @Composable
 fun RecordScreen(
@@ -86,7 +89,7 @@ private fun RecordScreenContent(viewModel: RecordViewModel) {
     val cameraController = remember(context) {
         CameraController(
             context = context,
-            onFrameMetrics = viewModel::onFrameMetrics,
+            onLiveAnalysis = viewModel::onLiveAnalysis,
             onCameraError = viewModel::onCameraError
         )
     }
@@ -165,7 +168,7 @@ private fun RecordScreenContent(viewModel: RecordViewModel) {
             }
         }
 
-        // Camera preview with green/red guide border
+        // Camera preview with pose skeleton overlay and green/red guide border
         Box(
             modifier = Modifier
                 .weight(1f)
@@ -177,13 +180,21 @@ private fun RecordScreenContent(viewModel: RecordViewModel) {
                 modifier = Modifier.fillMaxSize(),
                 factory = { ctx ->
                     PreviewView(ctx).also { preview ->
+                        preview.scaleType = PreviewView.ScaleType.FILL_CENTER
                         previewViewRef = preview
                         cameraController.bindToLifecycle(lifecycleOwner, preview)
                     }
                 }
             )
 
-            // Top overlay: timer + flip camera
+            SkeletonOverlay(
+                poseFrame = uiState.currentPoseFrame,
+                isMirrored = uiState.isFrontCamera,
+                scaleMode = OverlayScaleMode.FILL_CENTER,
+                modifier = Modifier.fillMaxSize()
+            )
+
+            // Top overlay: timer / FPS + flip camera
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -196,11 +207,12 @@ private fun RecordScreenContent(viewModel: RecordViewModel) {
                         .background(Color.Black.copy(alpha = 0.65f), RoundedCornerShape(8.dp))
                         .padding(horizontal = 10.dp, vertical = 6.dp)
                 ) {
+                    val fpsSuffix = if (uiState.fps > 0f) " • ${uiState.fps.roundToInt()} FPS" else ""
                     Text(
                         text = if (uiState.isRecording) {
-                            "REC ${formatSeconds(uiState.recordingElapsedSeconds)}"
+                            "REC ${formatSeconds(uiState.recordingElapsedSeconds)}$fpsSuffix"
                         } else {
-                            "${uiState.selectedExercise.name} • ${uiState.selectedExercise.cameraAngle.angleDescription}"
+                            "${uiState.selectedExercise.name} • ${uiState.selectedExercise.cameraAngle.angleDescription}$fpsSuffix"
                         },
                         color = if (uiState.isRecording) RedError else Color.White,
                         style = MaterialTheme.typography.labelMedium,
@@ -267,7 +279,7 @@ private fun RecordScreenContent(viewModel: RecordViewModel) {
             ) {
                 if (uiState.guideState.ok) {
                     Text(
-                        text = "Ánh sáng & góc máy ổn định — sẵn sàng quay",
+                        text = "Khung hình, ánh sáng & góc quay đạt — sẵn sàng quay",
                         color = GreenPrimary,
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.SemiBold
@@ -284,7 +296,7 @@ private fun RecordScreenContent(viewModel: RecordViewModel) {
             }
         }
 
-        // Error card (camera busy, low storage, unavailable, recording failure)
+        // Error card
         uiState.errorMessage?.let { msg ->
             Card(
                 colors = CardDefaults.cardColors(containerColor = RedError.copy(alpha = 0.16f)),
