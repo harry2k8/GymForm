@@ -3,7 +3,10 @@ package com.gymform.ui.record
 import com.gymform.camera.CameraError
 import com.gymform.camera.CameraFrameEvaluationInput
 import com.gymform.camera.DefaultCameraGuide
+import com.gymform.data.WorkoutRepository
 import com.gymform.exercise.DefaultExerciseRepository
+import com.gymform.exercise.FormAnalyzer
+import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -32,7 +35,9 @@ class RecordViewModelTest {
         Dispatchers.setMain(testDispatcher)
         viewModel = RecordViewModel(
             exerciseRepository = DefaultExerciseRepository(),
-            cameraGuide = DefaultCameraGuide()
+            cameraGuide = DefaultCameraGuide(),
+            formAnalyzer = FormAnalyzer(),
+            workoutRepository = mockk<WorkoutRepository>(relaxed = true)
         )
     }
 
