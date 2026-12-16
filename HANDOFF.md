@@ -4,26 +4,17 @@
 - **Last updated**: 2026-12-16
 
 ## Completed
-- **GĐ0–GĐ4**: Merged to `main`.
-- **GĐ5 (`phase-5-storage-stats`)**:
-  - `data/Entities.kt`, `data/WorkoutDao.kt`, `data/AppDatabase.kt`, `data/WorkoutRepository.kt`, `di/DatabaseModule.kt`.
-  - `ui/components/ErrorTimelineBar.kt`.
-  - Wired saving sets + weights + video paths in `RecordViewModel`/`RecordScreen` and `AnalyzeViewModel`/`AnalyzeScreen`.
-  - `ui/history/HistoryViewModel.kt`, `ui/history/HistoryScreen.kt` (workouts, set weight editor, delete workout, video replay dialog with error timeline).
-  - `ui/stats/StatsViewModel.kt`, `ui/stats/StatsScreen.kt` (Vico max-weight line chart, weekly volume, top errors with fix tips & drills).
-  - Unit tests: `RoomWorkoutRepositoryTest`, `StatsAndHistoryViewModelTest`.
+- **GĐ0 through GĐ6** completed and merged to `main`:
+  - `PLAN.md`, `ARCHITECTURE.md`, `STATUS.md`, `HANDOFF.md`, `README.md`.
+  - Full `com.gymform` Android Compose app (`minSdk = 26`, `compileSdk = 35`) with CameraX, offline MediaPipe Pose Landmarker (`pose_landmarker_lite.task`), EMA `Smoother`, `AngleCalculator`, `CameraGuide`, `RepCounter`, `RestTimer`, `FormAnalyzer`, Room 4-table persistence, History replay/weight edit, and Vico Stats charts.
+  - GĐ6 audit: `CameraController` resolution selector (`480x640`), 45ms live pose throttle (~22 FPS), `STARTED` lifecycle guard, rotation preservation in `RecordScreen` & `AnalyzeScreen`, `AnalyzeViewModelTest`, and `README.md`.
 
 ## In Progress
-- Starting GĐ6 (`phase-6-polish`).
+- None (all planned phases GĐ0–GĐ6 finished).
 
-## Next Steps (GĐ6)
-1. Audit `CameraController`, `MediaPipePoseDetector`, `VideoFrameReader`, `RecordScreen`, `AnalyzeScreen`, `HistoryScreen`:
-   - Verify camera/MediaPipe/bitmap/VideoView teardown on `ON_STOP`, `onDispose`, `onCleared`.
-   - Optimize thermal/battery during continuous live recording (e.g. cap pose analysis rate around ~20 FPS with a 45ms frame-interval throttle and recycle temporary `Bitmap`s created by `imageProxy.toBitmap()` immediately after `detectLive`!).
-   - Verify screen rotation preservation (`rememberSaveable` / ViewModel state survival across configuration changes, `RecordScreen` preview rebinding, `AnalyzeScreen` VideoView position preservation).
-2. Add any missing unit tests (`AnalyzeViewModelTest`, `WorkoutDao` / query verification or edge-case tests for `CameraGuide`, `RepCounter`, `FormAnalyzer`).
-3. Write `README.md` with architecture summary, prerequisites, build commands (`./gradlew assembleDebug`, `./gradlew test`), and real-device test checklist.
-4. Run final `./gradlew assembleDebug test`, complete full checklist review, update `STATUS.md` & `HANDOFF.md`, merge `phase-6-polish` to `main`.
+## Next Steps (Optional Physical Device Verification)
+- Connect an Android device (`minSdk >= 26`), run `./gradlew installDebug`, and follow the real-device checklist in `README.md`.
 
 ## Commands Run & Results
-- `./gradlew assembleDebug test`: BUILD SUCCESSFUL (`GRADLE_EXIT=0`).
+- `./gradlew assembleDebug test --rerun-tasks`: `BUILD SUCCESSFUL` (`GRADLE_EXIT=0`).
+- `testDebugUnitTest`: 37 tests across 12 suites — 37 passed, 0 failed, 0 errors, 0 skipped.

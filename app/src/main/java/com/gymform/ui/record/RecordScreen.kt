@@ -94,7 +94,8 @@ private fun RecordScreenContent(viewModel: RecordViewModel) {
         CameraController(
             context = context,
             onLiveAnalysis = viewModel::onLiveAnalysis,
-            onCameraError = viewModel::onCameraError
+            onCameraError = viewModel::onCameraError,
+            initialFrontCamera = uiState.isFrontCamera
         )
     }
 

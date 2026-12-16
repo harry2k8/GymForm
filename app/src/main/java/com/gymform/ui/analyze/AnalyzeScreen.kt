@@ -200,6 +200,10 @@ fun AnalyzeScreen(
                             setMediaController(controller)
                             setOnPreparedListener { mp ->
                                 mp.isLooping = true
+                                val resumeMs = uiState.currentPositionMs.toInt()
+                                if (resumeMs > 0) {
+                                    seekTo(resumeMs)
+                                }
                                 start()
                             }
                             setVideoURI(videoUri)
