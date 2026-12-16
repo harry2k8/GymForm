@@ -1,18 +1,15 @@
 # GymForm Project Status
 
 ## Current State
-- **Active Phase**: GĐ1 – Camera và hướng dẫn góc quay (preparing to start)
+- **Active Phase**: GĐ2 – Nhận diện tư thế (preparing to start)
 - **Completed Phases**:
-  - **GĐ0 – Khung dự án**: Completed & verified (`assembleDebug` and `test` pass).
+  - **GĐ0 – Khung dự án**: Completed & merged to `main`.
+  - **GĐ1 – Camera và hướng dẫn góc quay**: Completed & merged to `main` (`assembleDebug` and `test` pass).
 
 ## Environment & Technical Decisions
-1. **Repository Location**: `G:\Antigravity project\Project 1 Introduce about AI\GymForm` (kept separate from parent workspace files `human-tetris-ai` and `index.html`).
-2. **Build Environment (Windows)**:
-   - JDK 21 (`C:\Program Files\Java\jdk-21`), Android SDK (`G:\Android\Sdk`, `platforms;android-35`, `build-tools;35.0.0`), Gradle 8.11.1 (`GRADLE_USER_HOME=G:\Android\.gradle`), Git (`G:\msys64\usr\bin\git.exe`).
-3. **Dependency Version Decisions (`gradle/libs.versions.toml`)**:
-   - `mediapipeTasksVision = "0.10.35"` instead of `1.4.0`: `1.4.0` requires `minSdk 28`, violating project requirement `minSdk 26`; `0.10.35` has `minSdk 24`.
-   - `vico = "2.0.1"` + `composeBom = "2025.01.00"`: Vico `3.4.0` requires `compileSdk 37` and AGP `9.1.0+`, whereas `2.0.1` works cleanly with `compileSdk 35` and AGP `8.7.3`.
-   - `CAMERA` permission only (no `RECORD_AUDIO`): CameraX `VideoCapture` records video-only MP4s so users are not prompted for unneeded microphone access.
+1. **Data-Driven `RuleCondition` Sealed Hierarchy**: Defined `RuleCondition` predicates in `exercise/ExerciseModels.kt` so `DefaultExerciseRepository` stores Squat, Bench Press, and Deadlift rules strictly as data without exercise-name branching.
+2. **CameraX + VideoRecorder**: Uses `Quality.HD` with `FallbackStrategy.lowerQualityOrHigherThan(Quality.SD)` and `filesDir/videos` private storage with a 50 MB minimum free-space check (`StatFs`).
+3. **GĐ1 `CameraGuide`**: Computes Y-plane luminance with stride sampling (`sampleStep = 16` live, `8` default) and accelerometer upright tilt (`MAX_TILT_DEGREES = 20f`). Ready for pose landmark integration in GĐ2.
 
 ## Remaining Issues / Notes
-- None for GĐ0. Ready to start GĐ1 (`phase-1-camera-guide`).
+- Need MediaPipe Pose Landmarker `.task` model asset (`pose_landmarker_lite.task`) bundled in `app/src/main/assets/` for offline GĐ2 inference.
