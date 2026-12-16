@@ -6,8 +6,10 @@ import com.gymform.camera.CameraError
 import com.gymform.camera.CameraFrameEvaluationInput
 import com.gymform.camera.CameraGuide
 import com.gymform.camera.GuideState
+import com.gymform.camera.LiveAnalysisResult
 import com.gymform.exercise.ExerciseConfig
 import com.gymform.exercise.ExerciseRepository
+import com.gymform.pose.PoseFrame
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -19,12 +21,14 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 /**
- * UI state for the live recording and camera-angle guidance screen.
+ * UI state for the live recording, pose overlay, and camera-angle guidance screen.
  */
 data class RecordUiState(
     val exercises: List<ExerciseConfig>,
     val selectedExercise: ExerciseConfig,
     val guideState: GuideState = GuideState(ok = false, messages = listOf("Đang khởi tạo camera...")),
+    val currentPoseFrame: PoseFrame? = null,
+    val fps: Float = 0f,
     val countdownSeconds: Int? = null,
     val isRecording: Boolean = false,
     val recordingElapsedSeconds: Long = 0L,
@@ -63,10 +67,26 @@ class RecordViewModel @Inject constructor(
         _uiState.update { it.copy(showPlacementGuide = show) }
     }
 
-    fun onFrameMetrics(input: CameraFrameEvaluationInput) {
+    fun onLiveAnalysis(result: LiveAnalysisResult) {
         val currentExercise = _uiState.value.selectedExercise
-        val state = cameraGuide.evaluate(currentExercise, input)
-        _uiState.update { it.copy(guideState = state) }
+        val state = cameraGuide.evaluate(currentExercise, result.evaluationInput)
+        _uiState.update {
+            it.copy(
+                guideState = state,
+                currentPoseFrame = result.poseFrame,
+                fps = result.fps
+            )
+        }
+    }
+
+    fun onFrameMetrics(input: CameraFrameEvaluationInput) {
+        onLiveAnalysis(
+            LiveAnalysisResult(
+                evaluationInput = input,
+                poseFrame = input.poseFrame,
+                fps = _uiState.value.fps
+            )
+        )
     }
 
     fun onCameraError(error: CameraError) {
@@ -98,7 +118,7 @@ class RecordViewModel @Inject constructor(
     }
 
     fun onCameraSwitched(isFront: Boolean) {
-        _uiState.update { it.copy(isFrontCamera = isFront) }
+        _uiState.update { it.copy(isFrontCamera = isFront, currentPoseFrame = null) }
     }
 
     /**

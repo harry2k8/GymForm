@@ -5,6 +5,7 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.os.SystemClock
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.CameraState
 import androidx.camera.core.ImageAnalysis
@@ -19,6 +20,9 @@ import androidx.camera.video.VideoCapture
 import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleOwner
+import com.gymform.pose.MediaPipePoseDetector
+import com.gymform.pose.PoseDetector
+import com.gymform.pose.PoseFrame
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
@@ -34,12 +38,21 @@ sealed interface CameraError {
 }
 
 /**
- * Manages CameraX Preview, ImageAnalysis, VideoCapture, front/back lens switching,
- * accelerometer tilt tracking, and lifecycle cleanup.
+ * Per-frame analysis payload emitted on background analysis thread.
+ */
+data class LiveAnalysisResult(
+    val evaluationInput: CameraFrameEvaluationInput,
+    val poseFrame: PoseFrame?,
+    val fps: Float
+)
+
+/**
+ * Manages CameraX Preview, ImageAnalysis (with MediaPipe PoseDetector), VideoCapture,
+ * front/back lens switching, accelerometer tilt tracking, and lifecycle cleanup.
  */
 class CameraController(
     private val context: Context,
-    private val onFrameMetrics: (CameraFrameEvaluationInput) -> Unit,
+    private val onLiveAnalysis: (LiveAnalysisResult) -> Unit,
     private val onCameraError: (CameraError) -> Unit
 ) : SensorEventListener {
 
@@ -48,12 +61,21 @@ class CameraController(
 
     private var cameraProvider: ProcessCameraProvider? = null
     private var videoCapture: VideoCapture<Recorder>? = null
+    private var poseDetector: PoseDetector? = null
     private var boundLifecycleOwner: LifecycleOwner? = null
     private var boundPreviewView: PreviewView? = null
     private var lensFacing: Int = CameraSelector.LENS_FACING_BACK
+    @Volatile
+    private var latestLuminance: Float = 128f
+    @Volatile
     private var latestTiltDegrees: Float = 0f
     private var yBufferCache: ByteArray = ByteArray(0)
     private var isReleased: Boolean = false
+
+    private var fpsWindowStartMs: Long = 0L
+    private var fpsFrameCount: Int = 0
+    @Volatile
+    private var currentFps: Float = 0f
 
     private val sensorManager: SensorManager? =
         context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
@@ -69,12 +91,13 @@ class CameraController(
     fun hasEnoughStorage(): Boolean = videoRecorder.hasEnoughStorage()
 
     /**
-     * Binds CameraX use cases (Preview, ImageAnalysis, VideoCapture) to [lifecycleOwner].
+     * Binds CameraX use cases and initializes the live PoseDetector.
      */
     fun bindToLifecycle(lifecycleOwner: LifecycleOwner, previewView: PreviewView) {
         isReleased = false
         boundLifecycleOwner = lifecycleOwner
         boundPreviewView = previewView
+        ensurePoseDetector()
         registerTiltSensor()
 
         val providerFuture = ProcessCameraProvider.getInstance(context)
@@ -111,6 +134,7 @@ class CameraController(
                 false
             } else {
                 lensFacing = targetFacing
+                poseDetector?.resetSmoother()
                 val owner = boundLifecycleOwner
                 val view = boundPreviewView
                 if (owner != null && view != null) {
@@ -150,7 +174,7 @@ class CameraController(
     }
 
     /**
-     * Releases camera bindings, stops active recording, unregisters sensors, and stops analyzer thread.
+     * Releases camera bindings and closes the PoseDetector on lifecycle stop.
      */
     fun unbind() {
         videoRecorder.release()
@@ -160,15 +184,53 @@ class CameraController(
         } catch (_: Exception) {
             // Ignore unbind errors during lifecycle stop
         }
+        closePoseDetector()
     }
 
     /**
-     * Full teardown when the screen leaves composition or ViewModel clears.
+     * Full teardown when the screen leaves composition.
      */
     fun release() {
         isReleased = true
         unbind()
         analysisExecutor.shutdownNow()
+    }
+
+    private fun ensurePoseDetector() {
+        if (poseDetector != null) return
+        poseDetector = try {
+            MediaPipePoseDetector.createLiveDetector(
+                context = context,
+                onResult = { poseFrame ->
+                    updateFps()
+                    val evalInput = CameraFrameEvaluationInput(
+                        averageLuminance = latestLuminance,
+                        deviceTiltDegrees = latestTiltDegrees,
+                        poseFrame = poseFrame,
+                        requirePose = true
+                    )
+                    onLiveAnalysis(
+                        LiveAnalysisResult(
+                            evaluationInput = evalInput,
+                            poseFrame = poseFrame,
+                            fps = currentFps
+                        )
+                    )
+                }
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun closePoseDetector() {
+        try {
+            poseDetector?.close()
+        } catch (_: Exception) {
+            // Ignore close failures
+        } finally {
+            poseDetector = null
+        }
     }
 
     private fun bindUseCases(
@@ -245,27 +307,61 @@ class CameraController(
 
     private fun processFrame(imageProxy: ImageProxy) {
         try {
-            val yPlane = imageProxy.planes.firstOrNull() ?: return
-            val buffer = yPlane.buffer
-            val size = buffer.remaining()
-            if (yBufferCache.size < size) {
-                yBufferCache = ByteArray(size)
-            }
-            buffer.rewind()
-            buffer.get(yBufferCache, 0, size)
-            val lum = LuminanceAndTiltCalculator.computeAverageLuminance(
-                yPlaneBytes = yBufferCache,
-                activeLength = size,
-                sampleStep = 16
-            )
-            onFrameMetrics(
-                CameraFrameEvaluationInput(
-                    averageLuminance = lum,
-                    deviceTiltDegrees = latestTiltDegrees
+            val yPlane = imageProxy.planes.firstOrNull()
+            if (yPlane != null) {
+                val buffer = yPlane.buffer
+                val size = buffer.remaining()
+                if (yBufferCache.size < size) {
+                    yBufferCache = ByteArray(size)
+                }
+                buffer.rewind()
+                buffer.get(yBufferCache, 0, size)
+                latestLuminance = LuminanceAndTiltCalculator.computeAverageLuminance(
+                    yPlaneBytes = yBufferCache,
+                    activeLength = size,
+                    sampleStep = 16
                 )
-            )
+            }
+
+            val detector = poseDetector
+            if (detector != null) {
+                val bitmap = imageProxy.toBitmap()
+                val rotation = imageProxy.imageInfo.rotationDegrees
+                val ts = SystemClock.uptimeMillis()
+                detector.detectLive(bitmap, rotation, ts)
+            } else {
+                updateFps()
+                onLiveAnalysis(
+                    LiveAnalysisResult(
+                        evaluationInput = CameraFrameEvaluationInput(
+                            averageLuminance = latestLuminance,
+                            deviceTiltDegrees = latestTiltDegrees,
+                            poseFrame = null,
+                            requirePose = false
+                        ),
+                        poseFrame = null,
+                        fps = currentFps
+                    )
+                )
+            }
         } finally {
             imageProxy.close()
+        }
+    }
+
+    private fun updateFps() {
+        val now = SystemClock.uptimeMillis()
+        if (fpsWindowStartMs == 0L) {
+            fpsWindowStartMs = now
+            fpsFrameCount = 1
+            return
+        }
+        fpsFrameCount++
+        val elapsed = now - fpsWindowStartMs
+        if (elapsed >= 1000L) {
+            currentFps = (fpsFrameCount * 1000f) / elapsed.toFloat()
+            fpsWindowStartMs = now
+            fpsFrameCount = 0
         }
     }
 
