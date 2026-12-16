@@ -4,27 +4,27 @@
 - **Last updated**: 2026-12-16
 
 ## Completed
-- **GĐ0 (`phase-0-skeleton`)**: Merged to `main`.
-- **GĐ1 (`phase-1-camera-guide`)**: Merged to `main`.
-- **GĐ2 (`phase-2-pose-detection`)**: Merged to `main`.
-- **GĐ3 (`phase-3-rep-counting`)**:
-  - `exercise/RepCounter.kt` (`IDLE -> DOWN -> UP -> IDLE`, hysteresis, `minRepDurationMs`, inactivity auto-set, `RepFrameSnapshot` capture for GĐ4).
-  - `session/RestTimer.kt`.
-  - Wired into `RecordViewModel`/`RecordScreen` (live set/rep/rest overlay + manual "Xong set" button) and `AnalyzeViewModel`/`AnalyzeScreen`.
-  - Unit tests: `RepCounterTest`, `RestTimerTest`.
+- **GĐ0–GĐ3**: Merged to `main`.
+- **GĐ4 (`phase-4-form-analysis`)**:
+  - `exercise/FormAnalyzer.kt` (data-driven `RuleCondition` evaluator, >=3 frame filter, visibility >=0.5, rep scoring, >=30% prioritization, HIGH severity warning).
+  - `ui/analyze/AnalyzeViewModel.kt`, `ui/analyze/AnalyzeScreen.kt` (clickable timeline error markers, rep/set scores, prioritized fix cards with drills).
+  - `ui/record/RecordViewModel.kt`, `ui/record/RecordScreen.kt` (live rep score and error banner).
+  - `FormAnalyzerTest.kt` (all 13 rules across Squat, Bench Press, Deadlift + debouncing + scoring + >=30% priority).
 
 ## In Progress
-- Running final GĐ3 `./gradlew assembleDebug test`, merging to `main`, and starting GĐ4 (`phase-4-form-analysis`).
+- Starting GĐ5 on branch `phase-5-storage-stats`.
 
-## Next Steps (GĐ4)
-1. Create `exercise/FormAnalyzer.kt` evaluating `ExerciseConfig.rules` (`RuleCondition` sealed hierarchy) over `CompletedRep.snapshots`:
-   - Skip landmarks with visibility < 0.5.
-   - Require >= 3 consecutive violating frames for per-frame `ANY`/`DOWN`/`UP` rules (and evaluate `BOTTOM` rules at bottom window / rep min/end).
-   - Score each rep: `100 - sum(LOW:5, MEDIUM:15, HIGH:30)` clamped to `[0, 100]`.
-   - Prioritize errors appearing in >= 30% of reps in a set; emit HIGH-severity warning recommending reducing weight and stopping if feeling pain.
-   - Produce timestamped `FormErrorEvent(ruleId, ruleName, severity, timestampMs, repIndex, fixTip, drills)`.
-2. Wire `FormAnalyzer` into `AnalyzeViewModel`/`AnalyzeScreen` (video timeline error markers clickable to seek, top error cards with fix tips & drills, rep scores) and `RecordViewModel`/`RecordScreen` (live/set form feedback).
-3. Write comprehensive unit tests in `FormAnalyzerTest` covering every rule across Squat, Bench Press, Deadlift, 3-frame consecutive filter, visibility < 0.5 ignore, rep scoring, and >=30% prioritization.
+## Next Steps (GĐ5)
+1. Inspect Vico `2.0.1` (`compose-m3` / `compose` / `core`) classes via `javap` before writing the Vico chart composable.
+2. Create Room entities in `data/Entities.kt`: `Workout(id, date, note)`, `ExerciseLog(id, workoutId, exerciseId, weightKg)`, `SetLog(id, exerciseLogId, setIndex, reps, weightKg, restSeconds, videoPath)`, `FormError(id, setLogId, ruleId, timestampMs, severity)`.
+3. Create `data/WorkoutDao.kt`, `data/AppDatabase.kt`, `data/WorkoutRepository.kt`, and `di/DatabaseModule.kt` with queries:
+   - Weekly volume per exercise
+   - Max weight over time per exercise
+   - Top `ruleId` by occurrence count
+   - CRUD for saving/updating set weights, workout sessions, and listing workout details + videos.
+4. Wire saving sets + entering/editing `weightKg` per set in `RecordScreen` & `AnalyzeScreen` (`session/WorkoutSessionViewModel.kt` or integrated persistence).
+5. Build `ui/history/HistoryScreen.kt` + ViewModel (workout/set list, edit weight per set, replay saved video with error markers) and `ui/stats/StatsScreen.kt` + ViewModel (Vico weight-over-time chart, weekly volume, top errors with fix tips from `ExerciseRepository`).
+6. Write unit tests for `WorkoutRepository` / stats mapping / Vico data conversion & History/Stats ViewModels.
 
 ## Commands Run & Results
-- `./gradlew assembleDebug test`: BUILD SUCCESSFUL (`GRADLE_EXIT=0`). All GĐ0, GĐ1, GĐ2, GĐ3 unit tests pass.
+- `./gradlew assembleDebug test`: BUILD SUCCESSFUL (`GRADLE_EXIT=0`), 29/29 unit tests pass.

@@ -1,17 +1,18 @@
 # GymForm Project Status
 
 ## Current State
-- **Active Phase**: GĐ4 – Phát hiện lỗi form (preparing to start)
+- **Active Phase**: GĐ5 – Lưu trữ và theo dõi (preparing to start)
 - **Completed Phases**:
   - **GĐ0 – Khung dự án**: Completed & merged to `main`.
   - **GĐ1 – Camera và hướng dẫn góc quay**: Completed & merged to `main`.
   - **GĐ2 – Nhận diện tư thế**: Completed & merged to `main`.
-  - **GĐ3 – Đếm rep, set**: Completed (`assembleDebug` and `test` passing; ready to merge).
+  - **GĐ3 – Đếm rep, set**: Completed & merged to `main`.
+  - **GĐ4 – Phát hiện lỗi form**: Completed & merged to `main` (`assembleDebug` and all 29 unit tests pass).
 
 ## Environment & Technical Decisions
-1. **Descent-Start Duration Tracking (`RepCounter`)**: `potentialDescentStartMs` captures when the angle drops below `upThresholdDeg` before crossing `downThresholdDeg`, so full rep duration (not just bottom dwell time) is checked against `minRepDurationMs` while idle pauses above `upThresholdDeg` do not inflate duration.
-2. **Inactivity Set Boundary & Mid-Rep Guard**: No movement (`< 5°`) or missing pose for `setInactivityTimeoutMs` (default 8s) abandons any incomplete `DOWN` rep without false counting and closes out any completed reps into a `CompletedSet`.
-3. **Rest Duration Definition**: Measured from `lastSetEndMs` (manual end or last movement before auto-set end) to `firstRepStartMs` of the next set.
+1. **Consecutive-Frame Debouncing vs Rep-Summary Rules (`FormAnalyzer`)**: Per-frame rules require >= 3 consecutive visible (`>= 0.5`) violating frames, whereas `MinAngleGreaterThan` and `EndAngleLessThan` evaluate rep bottom/end angles while still requiring >= 3 visible frames in the rep.
+2. **Deadlift Baseline (`findLowestHipAndShoulderY`)**: Anchors hip and shoulder Y at the lowest hip position (bottom of lift) rather than frame 0 so `HipRisesBeforeShoulder` accurately tracks upward pull.
+3. **Timeline Scrubbing (`AnalyzeScreen`)**: Interactive `ErrorTimelineBar` plots errors color-coded by severity (`HIGH` red, others amber) and snaps taps within 4% to the exact error timestamp, seeking `VideoView` directly.
 
 ## Remaining Issues / Notes
-- Ready to implement GĐ4 (`FormAnalyzer` data-driven rules, rep scoring, >=30% set-level prioritization, error markers on video timeline).
+- Ready to implement GĐ5 (`Room` 4 tables, weight input/edit per set, History + video replay, Stats with Vico chart and top errors).
